@@ -1,0 +1,206 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isValidUser(data) {
+      return data.keys().hasOnly(['userName', 'xp', 'level', 'dailyTasksDate', 'stats', 'settings', 'mindmaps', 'createdAt']) &&
+             (!('userName' in data) || data.userName == null || (data.userName is string && data.userName.size() <= 100)) &&
+             (!('xp' in data) || data.xp is number) &&
+             (!('level' in data) || data.level is number) &&
+             (!('dailyTasksDate' in data) || (data.dailyTasksDate is string && data.dailyTasksDate.size() <= 20)) &&
+             (!('createdAt' in data) || data.createdAt is string) &&
+             (!('stats' in data) || data.stats is map) &&
+             (!('mindmaps' in data) || data.mindmaps is list) &&
+             (!('settings' in data) || (data.settings is map && (!('enabledTabs' in data.settings) || (data.settings.enabledTabs is list && data.settings.enabledTabs.size() <= 20))));
+    }
+
+    match /users/{userId} {
+      allow get: if isVerified() && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerified() 
+        && request.auth.uid == userId
+        && isValidId(userId)
+        && isValidUser(incoming());
+
+      allow update: if isVerified() 
+        && request.auth.uid == userId
+        && isValidId(userId)
+        && isValidUser(incoming());
+        
+      allow delete: if false;
+
+      match /tasks/{taskId} {
+        function isValidTask(data) {
+          return data.keys().hasOnly(['id', 'title', 'category', 'completed', 'xpReward', 'isCustom', 'color', 'dueDate']) &&
+                 data.id is string && data.id.size() <= 128 &&
+                 data.title is string && data.title.size() <= 200 &&
+                 data.category is string && data.category.size() <= 50 &&
+                 data.completed is bool &&
+                 data.xpReward is number &&
+                 (!('isCustom' in data) || data.isCustom is bool) &&
+                 (!('color' in data) || data.color == null || data.color is string) &&
+                 (!('dueDate' in data) || data.dueDate == null || data.dueDate is string);
+        }
+
+        allow get: if isVerified() && request.auth.uid == userId && isValidId(taskId);
+        allow list: if isVerified() && request.auth.uid == userId;
+
+        allow create: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(taskId)
+          && incoming().id == taskId
+          && isValidTask(incoming());
+
+        allow update: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().id == existing().id;
+
+        allow delete: if isVerified() && request.auth.uid == userId && isValidId(taskId);
+      }
+
+      match /habits/{habitId} {
+        function isValidHabit(data) {
+          return data.keys().hasOnly(['id', 'title', 'type', 'streakCount', 'lastCheckedDate', 'createdAt']) &&
+                 data.id is string && data.id.size() <= 128 &&
+                 data.title is string && data.title.size() <= 200 &&
+                 data.type is string && data.type.matches('^(good|bad)$') &&
+                 data.streakCount is number &&
+                 (!('lastCheckedDate' in data) || data.lastCheckedDate == null || (data.lastCheckedDate is string && data.lastCheckedDate.size() <= 20)) &&
+                 (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 30));
+        }
+
+        allow get: if isVerified() && request.auth.uid == userId && isValidId(habitId);
+        allow list: if isVerified() && request.auth.uid == userId;
+
+        allow create: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(habitId)
+          && incoming().id == habitId
+          && isValidHabit(incoming());
+
+        allow update: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(habitId)
+          && isValidHabit(incoming())
+          && incoming().id == existing().id;
+
+        allow delete: if isVerified() && request.auth.uid == userId && isValidId(habitId);
+      }
+
+      match /logs/{logId} {
+        function isValidLog(data) {
+          return data.keys().hasOnly(['id', 'date', 'content']) &&
+                 data.id is string && data.id.size() <= 128 &&
+                 data.date is string && data.date.size() <= 30 &&
+                 data.content is string && data.content.size() <= 5000;
+        }
+
+        allow get: if isVerified() && request.auth.uid == userId && isValidId(logId);
+        allow list: if isVerified() && request.auth.uid == userId;
+
+        allow create: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(logId)
+          && incoming().id == logId
+          && isValidLog(incoming());
+
+        allow update: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(logId)
+          && isValidLog(incoming())
+          && incoming().id == existing().id;
+
+        allow delete: if isVerified() && request.auth.uid == userId && isValidId(logId);
+      }
+
+      match /journals/{journalId} {
+        function isValidJournal(data) {
+          return data.keys().hasOnly(['id', 'type', 'date', 'content']) &&
+                 data.id is string && data.id.size() <= 128 &&
+                 data.type is string && data.type.size() <= 64 &&
+                 data.date is string && data.date.size() <= 20 &&
+                 data.content is string && data.content.size() <= 1048576; // Large entries up to ~1MB allowed
+        }
+
+        allow get: if isVerified() && request.auth.uid == userId && isValidId(journalId);
+        allow list: if isVerified() && request.auth.uid == userId;
+
+        allow create: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(journalId)
+          && incoming().id == journalId
+          && isValidJournal(incoming());
+
+        allow update: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(journalId)
+          && isValidJournal(incoming())
+          && incoming().id == existing().id;
+
+        allow delete: if isVerified() && request.auth.uid == userId && isValidId(journalId);
+      }
+
+      match /achievements/{achId} {
+        function isValidAchievement(data) {
+          return data.keys().hasOnly(['id', 'title', 'description', 'icon', 'unlockedAt', 'type', 'target']) &&
+                 data.id is string && data.id.size() <= 128 &&
+                 data.title is string && data.title.size() <= 100 &&
+                 data.description is string && data.description.size() <= 500 &&
+                 data.icon is string && data.icon.size() <= 50 &&
+                 data.type is string && data.type.size() <= 50 &&
+                 data.target is number &&
+                 (!('unlockedAt' in data) || data.unlockedAt == null || (data.unlockedAt is string && data.unlockedAt.size() <= 30));
+        }
+
+        allow get: if isVerified() && request.auth.uid == userId && isValidId(achId);
+        allow list: if isVerified() && request.auth.uid == userId;
+
+        allow create: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(achId)
+          && incoming().id == achId
+          && isValidAchievement(incoming());
+
+        allow update: if isVerified() 
+          && request.auth.uid == userId
+          && isValidId(achId)
+          && isValidAchievement(incoming())
+          && incoming().id == existing().id;
+
+        allow delete: if isVerified() && request.auth.uid == userId && isValidId(achId);
+      }
+      match /clients/{clientId} {
+        allow get: if isVerified() && request.auth.uid == userId;
+        allow list: if isVerified() && request.auth.uid == userId;
+        allow create, update: if isVerified() && request.auth.uid == userId;
+        allow delete: if isVerified() && request.auth.uid == userId;
+      }
+      match /deals/{dealId} {
+        allow get: if isVerified() && request.auth.uid == userId;
+        allow list: if isVerified() && request.auth.uid == userId;
+        allow create, update: if isVerified() && request.auth.uid == userId;
+        allow delete: if isVerified() && request.auth.uid == userId;
+      }
+      match /transactions/{transactionId} {
+        allow get: if isVerified() && request.auth.uid == userId;
+        allow list: if isVerified() && request.auth.uid == userId;
+        allow create, update: if isVerified() && request.auth.uid == userId;
+        allow delete: if isVerified() && request.auth.uid == userId;
+      }
+    }
+  }
+}
